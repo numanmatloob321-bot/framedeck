@@ -1,0 +1,232 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id               String          @id @default(cuid())
+  email            String          @unique
+  emailVerified    DateTime?
+  name             String?
+  image            String?
+  passwordHash     String?
+  role             UserRole        @default(USER)
+  planTier         PlanTier        @default(FREE)
+  storageUsed      BigInt          @default(0)
+  storageLimit     BigInt          @default(2147483648) // 2GB
+  stripeCustomerId String?         @unique
+  stripeSubId      String?
+  brandLogo        String?
+  brandColor       String?         @default("#000000")
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  accounts         Account[]
+  sessions         Session[]
+  galleries        Gallery[]
+  shares           Share[]
+  payments         Payment[]
+  activityEvents   ActivityEvent[]
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum PlanTier {
+  FREE
+  PRO
+  PREMIUM
+  LIFETIME
+}
+
+model Payment {
+  id              String        @id @default(cuid())
+  userId          String
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stripePaymentId String?       @unique
+  stripeInvoiceId String?
+  amountCents     Int
+  currency        String        @default("usd")
+  status          PaymentStatus
+  planTier        PlanTier?
+  description     String?
+  createdAt       DateTime      @default(now())
+
+  @@index([userId])
+  @@index([createdAt])
+  @@index([status])
+}
+
+enum PaymentStatus {
+  SUCCEEDED
+  PENDING
+  FAILED
+  REFUNDED
+}
+
+model ActivityEvent {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  type      String
+  message   String
+  meta      Json?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([type])
+  @@index([userId])
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Gallery {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parentId     String?
+  parent       Gallery?  @relation("SubGalleries", fields: [parentId], references: [id])
+  children     Gallery[] @relation("SubGalleries")
+  name         String
+  coverAssetId String?
+  createdAt    DateTime  @default(now())
+  assets       Asset[]
+  shares       Share[]
+
+  @@index([userId])
+}
+
+model Asset {
+  id          String      @id @default(cuid())
+  galleryId   String
+  gallery     Gallery     @relation(fields: [galleryId], references: [id], onDelete: Cascade)
+  filename    String
+  mimeType    String
+  sizeBytes   BigInt
+  width       Int?
+  height      Int?
+  r2Key       String      @unique
+  thumbSmall  String?
+  thumbMedium String?
+  thumbLarge  String?
+  duration    Float?
+  status      AssetStatus @default(PROCESSING)
+  createdAt   DateTime    @default(now())
+  tags        String[]
+  votes       Vote[]
+  comments    Comment[]
+
+  @@index([galleryId])
+}
+
+enum AssetStatus {
+  PROCESSING
+  READY
+  FAILED
+}
+
+model Share {
+  id               String    @id @default(cuid())
+  userId           String
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  galleryId        String
+  gallery          Gallery   @relation(fields: [galleryId], references: [id], onDelete: Cascade)
+  slug             String    @unique
+  title            String?
+  clientName       String?
+  message          String?
+  passwordHash     String?
+  allowDownload    Boolean   @default(true)
+  allowComments    Boolean   @default(true)
+  allowVoting      Boolean   @default(true)
+  allowFavorites   Boolean   @default(true)
+  showFilenames    Boolean   @default(true)
+  requireGuestInfo Boolean   @default(false)
+  notifyOnActivity Boolean   @default(true)
+  isActive         Boolean   @default(true)
+  expiresAt        DateTime?
+  viewCount        Int       @default(0)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  votes            Vote[]
+  comments         Comment[]
+
+  @@index([userId])
+  @@index([galleryId])
+}
+
+model Vote {
+  id         String     @id @default(cuid())
+  shareId    String
+  share      Share      @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  assetId    String
+  asset      Asset      @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  guestName  String?
+  guestEmail String?
+  status     VoteStatus
+  createdAt  DateTime   @default(now())
+
+  @@index([shareId, assetId])
+}
+
+enum VoteStatus {
+  APPROVED
+  REJECTED
+  FAVORITE
+}
+
+model Comment {
+  id         String   @id @default(cuid())
+  shareId    String
+  share      Share    @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  assetId    String
+  asset      Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  guestName  String?
+  guestEmail String?
+  body       String
+  x          Float?
+  y          Float?
+  createdAt  DateTime @default(now())
+
+  @@index([shareId, assetId])
+}
