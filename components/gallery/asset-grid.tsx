@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Lightbox from "yet-another-react-lightbox";
 import "yet-another-react-lightbox/styles.css";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -22,10 +23,12 @@ export function AssetGrid({
   assets,
   selected,
   onSelectedChange,
+  onUploadClick,
 }: {
   assets: GridAsset[];
   selected: string[];
   onSelectedChange: (ids: string[]) => void;
+  onUploadClick?: () => void;
 }) {
   const [index, setIndex] = useState(-1);
 
@@ -52,6 +55,11 @@ export function AssetGrid({
         <p className="text-sm text-muted-foreground">
           No assets yet. Upload photos or video to get started.
         </p>
+        {onUploadClick ? (
+          <Button className="mt-4" onClick={onUploadClick}>
+            Upload files
+          </Button>
+        ) : null}
       </div>
     );
   }

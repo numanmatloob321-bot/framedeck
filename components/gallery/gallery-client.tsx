@@ -23,6 +23,7 @@ export function GalleryClient({
   galleries: { id: string; name: string }[];
 }) {
   const [selected, setSelected] = useState<string[]>([]);
+  const [tab, setTab] = useState("assets");
   const router = useRouter();
 
   return (
@@ -34,7 +35,7 @@ export function GalleryClient({
         galleries={galleries}
       />
 
-      <Tabs defaultValue="assets">
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="assets">Assets</TabsTrigger>
           <TabsTrigger value="upload">Upload</TabsTrigger>
@@ -44,6 +45,7 @@ export function GalleryClient({
             assets={assets}
             selected={selected}
             onSelectedChange={setSelected}
+            onUploadClick={() => setTab("upload")}
           />
         </TabsContent>
         <TabsContent value="upload" className="mt-4">
