@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { ReadyCta } from "@/components/marketing/page-shell";
 
 const PAGES: Record<
   string,
@@ -55,13 +56,18 @@ export default function ForAudiencePage({
   if (!page) notFound();
 
   return (
-    <main className="mx-auto min-h-screen max-w-3xl px-6 py-24">
-      <p className="font-serif text-5xl tracking-tight">FrameDeck</p>
-      <h1 className="mt-6 text-3xl font-medium tracking-tight">{page.headline}</h1>
-      <p className="mt-4 text-lg text-muted-foreground">{page.body}</p>
-      <Button asChild className="mt-8" size="lg">
-        <Link href="/sign-up">Sign up free</Link>
-      </Button>
-    </main>
+    <>
+      <main className="mx-auto max-w-3xl px-6 py-16 sm:py-20">
+        <p className="text-sm font-medium text-primary">For creatives</p>
+        <h1 className="mt-3 text-4xl font-semibold tracking-tight sm:text-5xl">
+          {page.headline}
+        </h1>
+        <p className="mt-4 text-lg text-muted-foreground">{page.body}</p>
+        <Button asChild className="mt-8" size="lg">
+          <Link href="/sign-up">Sign up free</Link>
+        </Button>
+      </main>
+      <ReadyCta />
+    </>
   );
 }
