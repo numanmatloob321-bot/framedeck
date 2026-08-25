@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
-import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { resolveMediaUrl } from "@/lib/media";
 import { PLAN_LIMITS } from "@/lib/plans";
