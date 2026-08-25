@@ -9,7 +9,6 @@ import { PLAN_LIMITS } from "@/lib/plans";
 import { CreateGalleryDialog } from "@/components/gallery/create-gallery-dialog";
 import { ShareDialog } from "@/components/gallery/share-dialog";
 import { GalleryClient } from "@/components/gallery/gallery-client";
-import { Badge } from "@/components/ui/badge";
 
 export const metadata: Metadata = {
   title: "Gallery",
@@ -44,13 +43,22 @@ export default async function GalleryDetailPage({
         include: { _count: { select: { assets: true } } },
       },
       assets: { orderBy: { createdAt: "desc" } },
-      shares: { orderBy: { createdAt: "desc" } },
     },
   });
 
   if (!gallery) notFound();
 
   const crumbs = await getBreadcrumbs(gallery.id, user.id);
+  const folderShares = await db.share.findMany({
+    where: {
+      userId: user.id,
+      galleryId: {
+        in: [gallery.id, ...gallery.children.map((child) => child.id)],
+      },
+    },
+    orderBy: { createdAt: "desc" },
+    include: { gallery: { select: { id: true, name: true } } },
+  });
   const allGalleries = await db.gallery.findMany({
     where: { userId: user.id },
     select: { id: true, name: true },
@@ -99,7 +107,7 @@ export default async function GalleryDetailPage({
             <h1 className="font-serif text-3xl tracking-tight">{gallery.name}</h1>
             <p className="mt-1 text-sm text-muted-foreground">
               {gallery.assets.length} assets · {gallery.children.length}{" "}
-              sub-galleries · {gallery.shares.length} shares
+              sub-galleries · {folderShares.length} shares
             </p>
           </div>
           <div className="flex gap-2">
@@ -108,6 +116,10 @@ export default async function GalleryDetailPage({
               galleryId={gallery.id}
               canPassword={limits.passwordProtection}
               canExpiry={limits.shareExpiry}
+              clients={gallery.children.map((child) => ({
+                id: child.id,
+                name: child.name,
+              }))}
             />
           </div>
         </div>
@@ -135,16 +147,32 @@ export default async function GalleryDetailPage({
         </section>
       ) : null}
 
-      {gallery.shares.length > 0 ? (
-        <section className="space-y-2">
-          <h2 className="text-sm font-medium text-muted-foreground">Shares</h2>
-          <div className="flex flex-wrap gap-2">
-            {gallery.shares.map((share) => (
-              <Link key={share.id} href={`/dashboard/shares/${share.id}`}>
-                <Badge variant="secondary">
-                  {share.title || `/s/${share.slug}`} · Portal
-                </Badge>
-              </Link>
+      {folderShares.length > 0 ? (
+        <section className="space-y-3">
+          <h2 className="text-sm font-medium text-muted-foreground">
+            Share links
+          </h2>
+          <div className="space-y-2">
+            {folderShares.map((share) => (
+              <div
+                key={share.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 px-4 py-3"
+              >
+                <div>
+                  <p className="font-medium">
+                    {share.clientName || share.gallery.name}
+                  </p>
+                  <p className="mt-0.5 font-mono text-xs text-muted-foreground">
+                    /s/{share.slug}
+                  </p>
+                </div>
+                <Link
+                  href={`/dashboard/shares/${share.id}`}
+                  className="text-sm underline-offset-4 hover:underline"
+                >
+                  Portal
+                </Link>
+              </div>
             ))}
           </div>
         </section>

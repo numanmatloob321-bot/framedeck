@@ -14,7 +14,6 @@ import { logActivity } from "@/lib/activity";
 const createShareSchema = z.object({
   galleryId: z.string().min(1),
   slug: z.string().min(3).max(80).optional(),
-  title: z.string().max(120).optional().or(z.literal("")),
   clientName: z.string().max(120).optional().or(z.literal("")),
   message: z.string().max(1000).optional().or(z.literal("")),
   password: z.string().min(4).max(100).optional().or(z.literal("")),
@@ -27,6 +26,37 @@ const createShareSchema = z.object({
   notifyOnActivity: z.boolean().optional(),
   expiresAt: z.string().optional().nullable(),
 });
+
+export type CreatedShare = {
+  id: string;
+  slug: string;
+  clientName: string | null;
+  title: string | null;
+  galleryName: string;
+};
+
+async function allocateUniqueSlug(base: string) {
+  const normalized =
+    slugify(base, { lower: true, strict: true }) || nanoid(8);
+  let slug = normalized;
+  let attempt = 0;
+  while (await db.share.findUnique({ where: { slug } })) {
+    attempt += 1;
+    slug = `${normalized}-${attempt}`;
+  }
+  return slug;
+}
+
+async function revalidateShareGalleries(galleryId: string) {
+  revalidatePath(`/dashboard/galleries/${galleryId}`);
+  const gallery = await db.gallery.findUnique({
+    where: { id: galleryId },
+    select: { parentId: true },
+  });
+  if (gallery?.parentId) {
+    revalidatePath(`/dashboard/galleries/${gallery.parentId}`);
+  }
+}
 
 const updateShareSchema = z.object({
   shareId: z.string().min(1),
@@ -65,49 +95,78 @@ export async function createShare(input: z.infer<typeof createShareSchema>) {
     return { error: "Share expiry requires Premium" };
   }
 
-  const base =
-    parsed.slug?.trim() ||
-    slugify(`${gallery.name}-${nanoid(6)}`, { lower: true, strict: true });
-
-  let slug = base;
-  let attempt = 0;
-  while (await db.share.findUnique({ where: { slug } })) {
-    attempt += 1;
-    slug = `${base}-${attempt}`;
-  }
-
-  const share = await db.share.create({
-    data: {
-      userId: user.id,
-      galleryId: gallery.id,
-      slug,
-      title: parsed.title || gallery.name,
-      clientName: parsed.clientName || null,
-      message: parsed.message || null,
-      passwordHash: parsed.password
-        ? await bcrypt.hash(parsed.password, 10)
-        : null,
-      allowDownload: parsed.allowDownload,
-      allowComments: parsed.allowComments,
-      allowVoting: parsed.allowVoting,
-      allowFavorites: parsed.allowFavorites ?? true,
-      showFilenames: parsed.showFilenames ?? true,
-      requireGuestInfo: parsed.requireGuestInfo ?? false,
-      notifyOnActivity: parsed.notifyOnActivity ?? true,
-      expiresAt: parsed.expiresAt ? new Date(parsed.expiresAt) : null,
-    },
+  const clients = await db.gallery.findMany({
+    where: { parentId: gallery.id, userId: user.id },
+    orderBy: { createdAt: "asc" },
   });
+  const targets = clients.length > 0 ? clients : [gallery];
+  const perClient = clients.length > 0;
+
+  const passwordHash = parsed.password
+    ? await bcrypt.hash(parsed.password, 10)
+    : null;
+  const expiresAt = parsed.expiresAt ? new Date(parsed.expiresAt) : null;
+  const slugPrefix = parsed.slug?.trim() || "";
+
+  const created: CreatedShare[] = [];
+
+  for (const target of targets) {
+    const slugBase =
+      targets.length === 1 && slugPrefix
+        ? slugPrefix
+        : slugPrefix
+          ? `${slugPrefix}-${target.name}`
+          : `${target.name}-${nanoid(6)}`;
+
+    const share = await db.share.create({
+      data: {
+        userId: user.id,
+        galleryId: target.id,
+        slug: await allocateUniqueSlug(slugBase),
+        title: target.name,
+        clientName: perClient
+          ? target.name
+          : parsed.clientName?.trim() || null,
+        message: parsed.message || null,
+        passwordHash,
+        allowDownload: parsed.allowDownload,
+        allowComments: parsed.allowComments,
+        allowVoting: parsed.allowVoting,
+        allowFavorites: parsed.allowFavorites ?? true,
+        showFilenames: parsed.showFilenames ?? true,
+        requireGuestInfo: parsed.requireGuestInfo ?? false,
+        notifyOnActivity: parsed.notifyOnActivity ?? true,
+        expiresAt,
+      },
+    });
+
+    created.push({
+      id: share.id,
+      slug: share.slug,
+      clientName: share.clientName,
+      title: share.title,
+      galleryName: target.name,
+    });
+
+    revalidatePath(`/dashboard/galleries/${target.id}`);
+  }
 
   await logActivity({
     userId: user.id,
     type: "SHARE_CREATED",
-    message: `Created share /s/${share.slug}`,
-    meta: { shareId: share.id, galleryId: gallery.id },
+    message:
+      created.length === 1
+        ? `Created share /s/${created[0].slug}`
+        : `Created ${created.length} unique share links in ${gallery.name}`,
+    meta: {
+      shareIds: created.map((share) => share.id),
+      galleryId: gallery.id,
+    },
   });
 
   revalidatePath(`/dashboard/galleries/${gallery.id}`);
   revalidatePath("/dashboard/shares");
-  redirect(`/dashboard/shares/${share.id}`);
+  return { shares: created };
 }
 
 export async function updateShare(input: z.infer<typeof updateShareSchema>) {
@@ -165,7 +224,7 @@ export async function updateShare(input: z.infer<typeof updateShareSchema>) {
 
   revalidatePath(`/dashboard/shares/${share.id}`);
   revalidatePath("/dashboard/shares");
-  revalidatePath(`/dashboard/galleries/${share.galleryId}`);
+  await revalidateShareGalleries(share.galleryId);
   return { success: true };
 }
 
@@ -177,7 +236,7 @@ export async function deleteShare(shareId: string) {
   if (!share) return { error: "Share not found" };
 
   await db.share.delete({ where: { id: shareId } });
-  revalidatePath(`/dashboard/galleries/${share.galleryId}`);
+  await revalidateShareGalleries(share.galleryId);
   revalidatePath("/dashboard/shares");
   redirect("/dashboard/shares");
 }
@@ -196,5 +255,6 @@ export async function toggleShareActive(shareId: string, isActive: boolean) {
 
   revalidatePath(`/dashboard/shares/${shareId}`);
   revalidatePath("/dashboard/shares");
+  await revalidateShareGalleries(share.galleryId);
   return { success: true };
 }
